@@ -1,0 +1,346 @@
+# Terraform Workspaces Challenge - Automated Grading
+# ===================================================
+# This workflow validates student Terraform configurations.
+
+name: Grade Challenge
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+  workflow_dispatch:
+
+jobs:
+  validate:
+    name: Validate Terraform
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.6.0"
+
+      - name: Check Required Files
+        id: files-check
+        run: |
+          echo "Checking required files..."
+          MISSING=""
+          for file in providers.tf variables.tf locals.tf ec2.tf security.tf outputs.tf; do
+            if [ ! -f "$file" ]; then
+              MISSING="$MISSING $file"
+            fi
+          done
+          if [ -n "$MISSING" ]; then
+            echo "::error::Missing files:$MISSING"
+            echo "missing=true" >> $GITHUB_OUTPUT
+          else
+            echo "All required files present"
+            echo "missing=false" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Terraform Init
+        if: steps.files-check.outputs.missing == 'false'
+        run: terraform init -backend=false
+        continue-on-error: true
+
+      - name: Terraform Validate
+        if: steps.files-check.outputs.missing == 'false'
+        run: terraform validate
+        continue-on-error: true
+
+  check-content:
+    name: Check Required Content
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Check Provider Configuration
+        id: provider-check
+        run: |
+          echo "Checking provider configuration..."
+          SCORE=0
+          MAX=2
+
+          if grep -q 'provider "aws"' providers.tf 2>/dev/null; then
+            echo "AWS provider found"
+            ((SCORE++))
+          else
+            echo "::warning::AWS provider not configured"
+          fi
+
+          if grep -q 'required_providers' providers.tf 2>/dev/null; then
+            echo "Required providers block found"
+            ((SCORE++))
+          else
+            echo "::warning::Required providers block not found"
+          fi
+
+          echo "Provider Score: $SCORE/$MAX"
+          echo "score=$SCORE" >> $GITHUB_OUTPUT
+          echo "max=$MAX" >> $GITHUB_OUTPUT
+
+      - name: Check Variables Configuration
+        id: variables-check
+        run: |
+          echo "Checking variables configuration..."
+          SCORE=0
+          MAX=4
+
+          if grep -q 'variable "instance_types"' variables.tf 2>/dev/null; then
+            echo "instance_types variable found"
+            ((SCORE++))
+          else
+            echo "::warning::instance_types variable not found"
+          fi
+
+          if grep -q 'variable "instance_counts"' variables.tf 2>/dev/null; then
+            echo "instance_counts variable found"
+            ((SCORE++))
+          else
+            echo "::warning::instance_counts variable not found"
+          fi
+
+          if grep -q 'variable "enable_monitoring"' variables.tf 2>/dev/null; then
+            echo "enable_monitoring variable found"
+            ((SCORE++))
+          else
+            echo "::warning::enable_monitoring variable not found"
+          fi
+
+          if grep -q 'map(' variables.tf 2>/dev/null; then
+            echo "Map types used"
+            ((SCORE++))
+          else
+            echo "::warning::Map types not used in variables"
+          fi
+
+          echo "Variables Score: $SCORE/$MAX"
+          echo "score=$SCORE" >> $GITHUB_OUTPUT
+          echo "max=$MAX" >> $GITHUB_OUTPUT
+
+      - name: Check EC2 Configuration
+        id: ec2-check
+        run: |
+          echo "Checking EC2 configuration..."
+          SCORE=0
+          MAX=4
+
+          if grep -q 'resource "aws_instance"' ec2.tf 2>/dev/null; then
+            echo "aws_instance resource found"
+            ((SCORE++))
+          else
+            echo "::warning::aws_instance resource not found"
+          fi
+
+          if grep -q 'count' ec2.tf 2>/dev/null; then
+            echo "count attribute found"
+            ((SCORE++))
+          else
+            echo "::warning::count attribute not found in EC2"
+          fi
+
+          if grep -q 'terraform.workspace' ec2.tf 2>/dev/null; then
+            echo "terraform.workspace used"
+            ((SCORE++))
+          else
+            echo "::warning::terraform.workspace not used in EC2"
+          fi
+
+          if grep -q 'tags' ec2.tf 2>/dev/null; then
+            echo "Tags configured"
+            ((SCORE++))
+          else
+            echo "::warning::Tags not configured in EC2"
+          fi
+
+          echo "EC2 Score: $SCORE/$MAX"
+          echo "score=$SCORE" >> $GITHUB_OUTPUT
+          echo "max=$MAX" >> $GITHUB_OUTPUT
+
+      - name: Check Security Group Configuration
+        id: security-check
+        run: |
+          echo "Checking security group configuration..."
+          SCORE=0
+          MAX=3
+
+          if grep -q 'resource "aws_security_group"' security.tf 2>/dev/null; then
+            echo "aws_security_group resource found"
+            ((SCORE++))
+          else
+            echo "::warning::aws_security_group resource not found"
+          fi
+
+          if grep -q '22' security.tf 2>/dev/null; then
+            echo "SSH port 22 configured"
+            ((SCORE++))
+          else
+            echo "::warning::SSH port 22 not found"
+          fi
+
+          if grep -q '80' security.tf 2>/dev/null; then
+            echo "HTTP port 80 configured"
+            ((SCORE++))
+          else
+            echo "::warning::HTTP port 80 not found"
+          fi
+
+          echo "Security Group Score: $SCORE/$MAX"
+          echo "score=$SCORE" >> $GITHUB_OUTPUT
+          echo "max=$MAX" >> $GITHUB_OUTPUT
+
+      - name: Check Outputs Configuration
+        id: outputs-check
+        run: |
+          echo "Checking outputs configuration..."
+          SCORE=0
+          MAX=3
+
+          if grep -q 'output "environment"' outputs.tf 2>/dev/null; then
+            echo "environment output found"
+            ((SCORE++))
+          else
+            echo "::warning::environment output not found"
+          fi
+
+          if grep -q 'output "instance_ids"' outputs.tf 2>/dev/null; then
+            echo "instance_ids output found"
+            ((SCORE++))
+          else
+            echo "::warning::instance_ids output not found"
+          fi
+
+          if grep -q 'output "security_group_id"' outputs.tf 2>/dev/null; then
+            echo "security_group_id output found"
+            ((SCORE++))
+          else
+            echo "::warning::security_group_id output not found"
+          fi
+
+          echo "Outputs Score: $SCORE/$MAX"
+          echo "score=$SCORE" >> $GITHUB_OUTPUT
+          echo "max=$MAX" >> $GITHUB_OUTPUT
+
+      - name: Check Locals Configuration
+        id: locals-check
+        run: |
+          echo "Checking locals configuration..."
+          SCORE=0
+          MAX=2
+
+          if grep -q 'locals' locals.tf 2>/dev/null; then
+            echo "locals block found"
+            ((SCORE++))
+          else
+            echo "::warning::locals block not found"
+          fi
+
+          if grep -q 'terraform.workspace' locals.tf 2>/dev/null; then
+            echo "terraform.workspace used in locals"
+            ((SCORE++))
+          else
+            echo "::warning::terraform.workspace not used in locals"
+          fi
+
+          echo "Locals Score: $SCORE/$MAX"
+          echo "score=$SCORE" >> $GITHUB_OUTPUT
+          echo "max=$MAX" >> $GITHUB_OUTPUT
+
+      - name: Check Environment Files
+        id: envfiles-check
+        run: |
+          echo "Checking environment files..."
+          SCORE=0
+          MAX=3
+
+          if [ -f "dev.tfvars" ]; then
+            echo "dev.tfvars found"
+            ((SCORE++))
+          else
+            echo "::warning::dev.tfvars not found"
+          fi
+
+          if [ -f "staging.tfvars" ]; then
+            echo "staging.tfvars found"
+            ((SCORE++))
+          else
+            echo "::warning::staging.tfvars not found"
+          fi
+
+          if [ -f "prod.tfvars" ]; then
+            echo "prod.tfvars found"
+            ((SCORE++))
+          else
+            echo "::warning::prod.tfvars not found"
+          fi
+
+          echo "Env Files Score: $SCORE/$MAX"
+          echo "score=$SCORE" >> $GITHUB_OUTPUT
+          echo "max=$MAX" >> $GITHUB_OUTPUT
+
+      - name: Calculate Total Score
+        id: total
+        run: |
+          PROVIDER=${{ steps.provider-check.outputs.score || 0 }}
+          PROVIDER_MAX=${{ steps.provider-check.outputs.max || 2 }}
+          VARIABLES=${{ steps.variables-check.outputs.score || 0 }}
+          VARIABLES_MAX=${{ steps.variables-check.outputs.max || 4 }}
+          EC2=${{ steps.ec2-check.outputs.score || 0 }}
+          EC2_MAX=${{ steps.ec2-check.outputs.max || 4 }}
+          SECURITY=${{ steps.security-check.outputs.score || 0 }}
+          SECURITY_MAX=${{ steps.security-check.outputs.max || 3 }}
+          OUTPUTS=${{ steps.outputs-check.outputs.score || 0 }}
+          OUTPUTS_MAX=${{ steps.outputs-check.outputs.max || 3 }}
+          LOCALS=${{ steps.locals-check.outputs.score || 0 }}
+          LOCALS_MAX=${{ steps.locals-check.outputs.max || 2 }}
+          ENVFILES=${{ steps.envfiles-check.outputs.score || 0 }}
+          ENVFILES_MAX=${{ steps.envfiles-check.outputs.max || 3 }}
+
+          TOTAL=$((PROVIDER + VARIABLES + EC2 + SECURITY + OUTPUTS + LOCALS + ENVFILES))
+          MAX=$((PROVIDER_MAX + VARIABLES_MAX + EC2_MAX + SECURITY_MAX + OUTPUTS_MAX + LOCALS_MAX + ENVFILES_MAX))
+          PERCENT=$((TOTAL * 100 / MAX))
+
+          echo "========================================"
+          echo "     CHALLENGE GRADING SUMMARY"
+          echo "========================================"
+          echo ""
+          echo "Provider:       $PROVIDER/$PROVIDER_MAX"
+          echo "Variables:      $VARIABLES/$VARIABLES_MAX"
+          echo "EC2:            $EC2/$EC2_MAX"
+          echo "Security Group: $SECURITY/$SECURITY_MAX"
+          echo "Outputs:        $OUTPUTS/$OUTPUTS_MAX"
+          echo "Locals:         $LOCALS/$LOCALS_MAX"
+          echo "Env Files:      $ENVFILES/$ENVFILES_MAX"
+          echo ""
+          echo "========================================"
+          echo "TOTAL SCORE: $TOTAL/$MAX ($PERCENT%)"
+          echo "========================================"
+
+          if [ $PERCENT -eq 100 ]; then
+            echo ""
+            echo "🎉 Congratulations! All checks passed!"
+          elif [ $PERCENT -ge 75 ]; then
+            echo ""
+            echo "Great progress! Almost there!"
+          elif [ $PERCENT -ge 50 ]; then
+            echo ""
+            echo "Good progress! Keep going!"
+          else
+            echo ""
+            echo "Getting started. Check the README for guidance."
+          fi
+
+          echo "total=$TOTAL" >> $GITHUB_OUTPUT
+          echo "max=$MAX" >> $GITHUB_OUTPUT
+          echo "percent=$PERCENT" >> $GITHUB_OUTPUT
+
+          if [ $PERCENT -lt 75 ]; then
+            exit 1
+          fi
